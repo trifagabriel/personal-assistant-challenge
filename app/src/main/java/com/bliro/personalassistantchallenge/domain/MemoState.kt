@@ -4,8 +4,9 @@ package com.bliro.personalassistantchallenge.domain
  * Lifecycle of a memo. Each state carries only the data that is valid in it,
  * so for example a memo cannot be Processing without a remoteId.
  *
- * failedAttempts counts failures, not starts. Being killed or going offline
- * in the middle of an upload does not use up an attempt.
+ * failedAttempts counts failures, not starts. An upload that is cut off because the app
+ * was killed or WorkManager stopped it does not use up an attempt. A connection that breaks
+ * before WorkManager reacts is reported as a network error and does count.
  */
 sealed interface MemoState {
 

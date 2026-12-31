@@ -14,22 +14,30 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -60,6 +68,8 @@ fun MemoListRoute(viewModel: MemoListViewModel = viewModel(factory = MemoListVie
         }
     }
 
+    KeepScreenOn(enabled = uiState.isRecording)
+
     MemoListScreen(
         uiState = uiState,
         onStart = {
@@ -75,6 +85,16 @@ fun MemoListRoute(viewModel: MemoListViewModel = viewModel(factory = MemoListVie
     )
 }
 
+/** If the screen timed out while recording, the activity would stop and end the recording early. */
+@Composable
+private fun KeepScreenOn(enabled: Boolean) {
+    val view = LocalView.current
+    DisposableEffect(view, enabled) {
+        view.keepScreenOn = enabled
+        onDispose { view.keepScreenOn = false }
+    }
+}
+
 @Composable
 fun MemoListScreen(
     uiState: MemoListUiState,
@@ -83,6 +103,7 @@ fun MemoListScreen(
     onRetry: (String) -> Unit,
 ) {
     Scaffold(
+        topBar = { if (uiState.isOffline) OfflineBanner() },
         bottomBar = { RecordBar(uiState, onStart, onStop) },
     ) { innerPadding ->
         LazyColumn(
@@ -101,15 +122,32 @@ fun MemoListScreen(
                 item { Text(stringResource(R.string.memos_empty)) }
             }
             items(uiState.memos, key = Memo::id) { memo ->
-                MemoRow(memo, onRetry = { onRetry(memo.id) })
+                MemoRow(memo, uiState.isOffline, onRetry = { onRetry(memo.id) })
             }
         }
     }
 }
 
 @Composable
-private fun MemoRow(memo: Memo, onRetry: () -> Unit) {
+private fun OfflineBanner() {
+    Surface(color = MaterialTheme.colorScheme.secondaryContainer) {
+        Text(
+            text = stringResource(R.string.offline),
+            style = MaterialTheme.typography.bodyMedium,
+            // Screen readers announce the banner when it appears.
+            modifier = Modifier
+                .fillMaxWidth()
+                .statusBarsPadding()
+                .padding(horizontal = 16.dp, vertical = 8.dp)
+                .semantics { liveRegion = LiveRegionMode.Polite },
+        )
+    }
+}
+
+@Composable
+private fun MemoRow(memo: Memo, isOffline: Boolean, onRetry: () -> Unit) {
     val state = memo.state
+    val isUnfinished = state !is MemoState.Transcribed && state !is MemoState.Failed
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(12.dp),
@@ -120,15 +158,28 @@ private fun MemoRow(memo: Memo, onRetry: () -> Unit) {
                 Text(memo.title, Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
                 Text(DateUtils.formatElapsedTime(memo.durationMillis / 1_000))
             }
-            Text(
-                text = state.label(),
-                style = MaterialTheme.typography.bodyMedium,
-                color = if (state is MemoState.Failed) {
-                    MaterialTheme.colorScheme.error
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                },
-            )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                // Nothing moves while offline, so the row must not look busy.
+                if (isUnfinished && !isOffline) {
+                    CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
+                }
+                Text(
+                    text = if (isUnfinished && isOffline) {
+                        stringResource(R.string.state_waiting_for_internet)
+                    } else {
+                        state.label()
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (state is MemoState.Failed) {
+                        MaterialTheme.colorScheme.error
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                )
+            }
             if (state is MemoState.Transcribed) Text(state.transcript)
             if (state is MemoState.Failed && state.canRetry) {
                 TextButton(onClick = onRetry) { Text(stringResource(R.string.retry)) }
@@ -187,6 +238,7 @@ private fun Notice.text(): String = stringResource(
         Notice.PERMISSION_DENIED -> R.string.notice_permission
         Notice.COULD_NOT_START -> R.string.notice_could_not_start
         Notice.NOTHING_RECORDED -> R.string.notice_nothing_recorded
+        Notice.COULD_NOT_SAVE -> R.string.notice_could_not_save
     },
 )
 

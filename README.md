@@ -8,7 +8,7 @@ You need Android SDK 37 and JDK 17 or newer. The app runs on Android 8.0 (API 26
 
 ```
 ./gradlew assembleDebug              # build
-./gradlew test                       # 40 JVM tests
+./gradlew test                       # 42 JVM tests
 ./gradlew installDebug               # install on a connected device or emulator
 ./gradlew connectedDebugAndroidTest  # 5 device tests, removes the app afterwards
 ```
@@ -25,6 +25,7 @@ One module with three layers. `ui` and `data` depend on `domain`. `domain` is pl
 | `data/local` | Room. The single source of truth |
 | `data/remote` | Retrofit. Turns HTTP failures into domain errors |
 | `data/audio` | MediaRecorder, M4A/AAC |
+| `data/connectivity` | Tells the UI when the device is offline |
 | `data/sync` | WorkManager. Decides when sync may run, not what it does |
 | `ui/memos` | One Compose screen and its ViewModel |
 
@@ -72,7 +73,7 @@ Everything else is rejected and nothing is saved. States carry their own data, s
 
 - **Backoff:** 2, 4, 8 and 16 seconds, capped at 30, with jitter that removes up to half.
 - **Attempts:** 5 per memo, shared by upload and processing failures. If the published failures are independent, roughly 2% of memos use all 5 and need a tap on "Try again".
-- **What counts as an attempt:** failures, not starts. Being killed or losing the network during an upload costs nothing.
+- **What counts as an attempt:** failures, not starts. An upload cut off because the app was killed or WorkManager stopped it costs nothing. If the connection breaks before WorkManager reacts, it counts as a network error and uses one attempt.
 - **Error types:** network errors, 5xx, 408 and 429 are retryable. Other 4xx codes and a missing audio file are final.
 - **Polling:** every 2 seconds, up to 60 times per run.
 - **Timeouts:** a 504 took about 35 seconds to arrive when I measured it. Uploads wait up to 45 seconds to get that real answer. Status calls give up after 10, because repeating them is cheap.
@@ -87,7 +88,7 @@ I checked these on an emulator against the real API: recording in airplane mode,
 - **Manual dependency injection.** Enough for this size. With more screens and workers I would move to Hilt.
 - **Interfaces live in `domain`.** This differs from Now in Android, where the domain layer depends on the data layer. It keeps the core free of Android.
 - **Retrofit instead of Ktor.** Familiar and quick to set up. It stays inside `data/remote`, so it can be replaced.
-- **Recordings use a temporary file that is renamed when complete.** A half-written file never becomes a memo, but a recording is lost if the app is killed while recording.
+- **Recordings use a temporary file that is renamed when complete.** A half-written file never becomes a memo, but a recording does not reach the list if the app is killed while recording.
 
 ## Known gaps
 
@@ -107,14 +108,14 @@ I checked these on an emulator against the real API: recording in airplane mode,
 1. Foreground service, so recording continues in the background.
 2. Resumable, chunked upload. WorkManager stops a run after about 10 minutes, and an interrupted upload starts from zero today.
 3. Idempotency key agreed with the backend, which closes the duplicate gap.
-4. Encryption at rest for audio and transcripts, and keeping them out of device backups.
+4. Encryption at rest for audio and transcripts. They are already kept out of device backups.
 5. KMP shared module for `domain`, with Ktor and SQLDelight behind the existing interfaces.
 6. Push instead of polling, crash reporting and sync metrics.
 7. Room schema export with migration tests, R8 and baseline profiles.
 
 ## Time invested
 
-About 1 hour and 40 minutes.
+About 1 hour and 45 minutes.
 
 ## How it was built
 

@@ -6,6 +6,7 @@ import android.os.Build
 import android.os.SystemClock
 import com.bliro.personalassistantchallenge.domain.AudioRecorder
 import com.bliro.personalassistantchallenge.domain.Recording
+import com.bliro.personalassistantchallenge.domain.StopResult
 import java.io.File
 import java.io.IOException
 import java.util.UUID
@@ -17,8 +18,9 @@ import kotlinx.coroutines.withContext
 /**
  * Records M4A/AAC with MediaRecorder.
  *
- * Audio goes to one temporary file and is renamed only when it is complete. If the app is
- * killed while recording, the unfinished file never becomes a memo and the next start replaces it.
+ * Audio goes to a temporary file that is renamed only when it is complete, so an unfinished
+ * file never becomes a memo. Temporary files of failed recordings are kept, not deleted,
+ * because the audio in them may still be recoverable.
  */
 class MediaAudioRecorder(
     private val context: Context,
@@ -28,50 +30,58 @@ class MediaAudioRecorder(
     /** Keeps start and stop from overlapping. */
     private val mutex = Mutex()
     private val directory = File(context.filesDir, "recordings")
-    private val tempFile = File(directory, "recording.tmp")
     private var recorder: MediaRecorder? = null
+    private var tempFile: File? = null
     private var startedAt = 0L
 
     override suspend fun start(): Boolean = locked {
         if (recorder != null) return@locked false
         directory.mkdirs()
+        val newFile = File(directory, "${UUID.randomUUID()}.tmp")
         val newRecorder = createRecorder()
         try {
-            newRecorder.configure()
+            newRecorder.configure(newFile)
             newRecorder.prepare()
             newRecorder.start()
             startedAt = SystemClock.elapsedRealtime()
             recorder = newRecorder
+            tempFile = newFile
             true
         } catch (_: IOException) {
             newRecorder.release()
+            newFile.delete()
             false
         } catch (_: RuntimeException) {
             // MediaRecorder reports a busy microphone or a missing permission this way.
             newRecorder.release()
+            newFile.delete()
             false
         }
     }
 
-    override suspend fun stop(): Recording? = locked {
-        val current = recorder ?: return@locked null
+    override suspend fun stop(): StopResult = locked {
+        val current = recorder ?: return@locked StopResult.NothingRecorded
+        val file = checkNotNull(tempFile)
         recorder = null
+        tempFile = null
         val duration = SystemClock.elapsedRealtime() - startedAt
-        val hasAudio = try {
+        val isComplete = try {
             current.stop()
             true
         } catch (_: RuntimeException) {
-            // Thrown when stop comes so soon after start that there is no audio yet.
+            // Either stop came so soon that there is no audio yet, or finishing the file failed.
             false
         } finally {
             current.release()
         }
-        val target = File(directory, "${UUID.randomUUID()}.m4a")
-        if (hasAudio && duration >= MIN_DURATION_MILLIS && tempFile.renameTo(target)) {
-            Recording(target.path, duration)
-        } else {
-            tempFile.delete()
-            null
+        val target = File(directory, "${file.nameWithoutExtension}.m4a")
+        when {
+            duration < MIN_DURATION_MILLIS -> {
+                file.delete()
+                StopResult.NothingRecorded
+            }
+            isComplete && file.renameTo(target) -> StopResult.Completed(Recording(target.path, duration))
+            else -> StopResult.Failed
         }
     }
 
@@ -86,13 +96,13 @@ class MediaAudioRecorder(
             MediaRecorder()
         }
 
-    private fun MediaRecorder.configure() {
+    private fun MediaRecorder.configure(file: File) {
         setAudioSource(MediaRecorder.AudioSource.MIC)
         setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
         setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
         setAudioSamplingRate(44_100)
         setAudioEncodingBitRate(96_000)
-        setOutputFile(tempFile.path)
+        setOutputFile(file.path)
     }
 
     private companion object {

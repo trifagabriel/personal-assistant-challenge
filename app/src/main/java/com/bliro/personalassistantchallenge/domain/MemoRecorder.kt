@@ -7,6 +7,8 @@ import java.util.UUID
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 
+enum class SaveResult { SAVED, NOTHING_RECORDED, FAILED }
+
 /** Records audio and turns the result into a saved memo that is handed to sync. */
 class MemoRecorder(
     private val audioRecorder: AudioRecorder,
@@ -19,11 +21,15 @@ class MemoRecorder(
     suspend fun start(): Boolean = audioRecorder.start()
 
     /**
-     * Returns false if there was nothing to save. Not cancellable, because the user may be
+     * Not cancellable, because the user may be
      * closing the screen right now and the recording must still be saved.
      */
-    suspend fun stopAndSave(): Boolean = withContext(NonCancellable) {
-        val recording = audioRecorder.stop() ?: return@withContext false
+    suspend fun stopAndSave(): SaveResult = withContext(NonCancellable) {
+        val recording = when (val result = audioRecorder.stop()) {
+            is StopResult.Completed -> result.recording
+            StopResult.NothingRecorded -> return@withContext SaveResult.NOTHING_RECORDED
+            StopResult.Failed -> return@withContext SaveResult.FAILED
+        }
         val now = nowMillis()
         val memo = Memo(
             id = newId(),
@@ -35,7 +41,7 @@ class MemoRecorder(
         repository.add(memo)
         repository.apply(memo.id, MemoEvent.Enqueue)
         syncScheduler.schedule(memo.id)
-        true
+        SaveResult.SAVED
     }
 
     private companion object {

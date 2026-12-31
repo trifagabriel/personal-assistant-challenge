@@ -56,16 +56,30 @@ class FakeTranscriptionApi(
 
 class FakeAudioRecorder(
     var canStart: Boolean = true,
-    var recording: Recording? = Recording("/a.m4a", 1_500),
+    var stopResult: StopResult = StopResult.Completed(Recording("/a.m4a", 1_500)),
+    private val onStart: suspend () -> Unit = {},
 ) : AudioRecorder {
-    override suspend fun start(): Boolean = canStart
-    override suspend fun stop(): Recording? = recording
+    override suspend fun start(): Boolean {
+        onStart()
+        return canStart
+    }
+
+    override suspend fun stop(): StopResult = stopResult
 }
 
 class FakeSyncScheduler : SyncScheduler {
     val scheduled = mutableListOf<String>()
+    val scheduledAfterCurrentRun = mutableListOf<String>()
 
     override fun schedule(memoId: String) {
         scheduled += memoId
     }
+
+    override fun scheduleAfterCurrentRun(memoId: String) {
+        scheduledAfterCurrentRun += memoId
+    }
+}
+
+class FakeConnectivityObserver : ConnectivityObserver {
+    override val isOnline = MutableStateFlow(true)
 }

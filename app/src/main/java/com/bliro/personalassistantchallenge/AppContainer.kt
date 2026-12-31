@@ -1,14 +1,17 @@
 package com.bliro.personalassistantchallenge
 
 import android.content.Context
+import android.net.ConnectivityManager
 import android.util.Log
 import androidx.room.Room
 import androidx.work.WorkManager
 import com.bliro.personalassistantchallenge.data.audio.MediaAudioRecorder
+import com.bliro.personalassistantchallenge.data.connectivity.AndroidConnectivityObserver
 import com.bliro.personalassistantchallenge.data.local.MemoDatabase
 import com.bliro.personalassistantchallenge.data.local.RoomMemoRepository
 import com.bliro.personalassistantchallenge.data.remote.RetrofitTranscriptionApi
 import com.bliro.personalassistantchallenge.data.sync.WorkManagerSyncScheduler
+import com.bliro.personalassistantchallenge.domain.ConnectivityObserver
 import com.bliro.personalassistantchallenge.domain.MemoRecorder
 import com.bliro.personalassistantchallenge.domain.MemoRepository
 import com.bliro.personalassistantchallenge.domain.MemoStateMachine
@@ -25,6 +28,9 @@ class AppContainer(context: Context) {
     )
 
     val syncScheduler: SyncScheduler = WorkManagerSyncScheduler(WorkManager.getInstance(context))
+
+    val connectivityObserver: ConnectivityObserver =
+        AndroidConnectivityObserver(context.getSystemService(ConnectivityManager::class.java))
 
     val memoRecorder = MemoRecorder(
         audioRecorder = MediaAudioRecorder(context, Dispatchers.IO),

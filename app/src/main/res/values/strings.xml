@@ -5,6 +5,8 @@
     <string name="record_start">Record</string>
     <string name="record_stop">Stop and save</string>
     <string name="retry">Try again</string>
+    <string name="offline">You\'re offline. You can keep recording, memos sync when you\'re back.</string>
+    <string name="state_waiting_for_internet">Waiting for internet</string>
     <string name="state_recorded">Saved</string>
     <string name="state_queued">Waiting to upload</string>
     <string name="state_retrying">Attempt %1$d failed, trying again</string>
@@ -20,4 +22,5 @@
     <string name="notice_permission">Recording needs the microphone. You can allow it in system settings.</string>
     <string name="notice_could_not_start">Recording could not start. Another app may be using the microphone.</string>
     <string name="notice_nothing_recorded">That was too short to save.</string>
+    <string name="notice_could_not_save">The recording could not be saved. Check that the device has free storage.</string>
 </resources>

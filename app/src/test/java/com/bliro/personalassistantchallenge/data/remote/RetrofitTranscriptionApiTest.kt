@@ -96,6 +96,7 @@ class RetrofitTranscriptionApiTest {
         val expected = mapOf(
             """{"status":"completed","transcript":"hello"}""" to RemoteStatus.Completed("hello"),
             """{"status":"failed"}""" to RemoteStatus.Failed,
+            """{"status":"queued"}""" to RemoteStatus.InProgress,
             """{"status":"processing","progress":40}""" to RemoteStatus.InProgress,
             """{"status":"brand_new"}""" to RemoteStatus.InProgress,
         )

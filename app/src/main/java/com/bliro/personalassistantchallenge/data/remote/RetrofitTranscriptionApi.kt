@@ -56,7 +56,7 @@ class RetrofitTranscriptionApi(
         when (response.status) {
             "completed" -> RemoteStatus.Completed(response.transcript.orEmpty())
             "failed" -> RemoteStatus.Failed
-            "pending", "processing" -> RemoteStatus.InProgress
+            "queued", "processing" -> RemoteStatus.InProgress
             else -> {
                 // Keep polling. The engine's poll limit stops this from going on forever.
                 onUnknownStatus(response.status)

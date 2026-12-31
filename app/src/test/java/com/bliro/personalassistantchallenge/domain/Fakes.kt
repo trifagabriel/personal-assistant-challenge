@@ -1,5 +1,7 @@
 package com.bliro.personalassistantchallenge.domain
 
+import kotlinx.coroutines.flow.Flow
+
 /** In memory repository that uses the real state machine and remembers every state it saved. */
 class FakeMemoRepository(
     private var memo: Memo,
@@ -10,6 +12,10 @@ class FakeMemoRepository(
     val state: MemoState get() = memo.state
 
     override suspend fun get(id: String): Memo? = memo.takeIf { it.id == id }
+
+    override fun observeAll(): Flow<List<Memo>> = error("Not used by the engine")
+    override suspend fun add(memo: Memo): Unit = error("Not used by the engine")
+    override suspend fun unfinishedIds(): List<String> = error("Not used by the engine")
 
     override suspend fun apply(id: String, event: MemoEvent): TransitionResult? {
         if (id != memo.id) return null

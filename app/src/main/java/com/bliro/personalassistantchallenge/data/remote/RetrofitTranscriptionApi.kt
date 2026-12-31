@@ -9,7 +9,7 @@ import java.io.File
 import java.io.IOException
 import java.time.Instant
 import java.util.concurrent.TimeUnit
-import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
@@ -24,10 +24,11 @@ import retrofit2.converter.kotlinx.serialization.asConverterFactory
 
 class RetrofitTranscriptionApi(
     private val service: UploadService,
+    private val ioDispatcher: CoroutineDispatcher,
     private val onUnknownStatus: (String) -> Unit = {},
 ) : TranscriptionApi {
 
-    override suspend fun upload(memo: Memo): ApiResult<String> = withContext(Dispatchers.IO) {
+    override suspend fun upload(memo: Memo): ApiResult<String> = withContext(ioDispatcher) {
         val file = File(memo.filePath)
         if (!file.isFile) return@withContext ApiResult.Failure(SyncError.AudioFileMissing)
 
@@ -85,13 +86,25 @@ class RetrofitTranscriptionApi(
         private val json = Json { ignoreUnknownKeys = true }
 
         fun create(
+            ioDispatcher: CoroutineDispatcher,
             baseUrl: String = BASE_URL,
+            statusTimeoutMillis: Int = 10_000,
             onUnknownStatus: (String) -> Unit = {},
         ): RetrofitTranscriptionApi {
             val client = OkHttpClient.Builder()
                 .connectTimeout(15, TimeUnit.SECONDS)
                 .writeTimeout(30, TimeUnit.SECONDS)
-                .readTimeout(30, TimeUnit.SECONDS)
+                // The server takes 35 seconds to send a 504. For uploads we wait for that real answer.
+                .readTimeout(45, TimeUnit.SECONDS)
+                // A status check is cheap to repeat, and good answers take under 3 seconds.
+                .addInterceptor { chain ->
+                    val request = chain.request()
+                    if (request.method == "GET") {
+                        chain.withReadTimeout(statusTimeoutMillis, TimeUnit.MILLISECONDS).proceed(request)
+                    } else {
+                        chain.proceed(request)
+                    }
+                }
                 // All retries belong to MemoSyncEngine, so OkHttp must not add hidden ones.
                 .retryOnConnectionFailure(false)
                 .build()
@@ -101,7 +114,7 @@ class RetrofitTranscriptionApi(
                 .addConverterFactory(json.asConverterFactory(JSON_TYPE))
                 .build()
                 .create(UploadService::class.java)
-            return RetrofitTranscriptionApi(service, onUnknownStatus)
+            return RetrofitTranscriptionApi(service, ioDispatcher, onUnknownStatus)
         }
     }
 }

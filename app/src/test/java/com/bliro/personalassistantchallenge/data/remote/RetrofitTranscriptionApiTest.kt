@@ -33,7 +33,12 @@ class RetrofitTranscriptionApiTest {
 
     @Before
     fun setUp() {
-        api = RetrofitTranscriptionApi.create(server.url("/").toString(), unknownStatuses::add)
+        api = RetrofitTranscriptionApi.create(
+            ioDispatcher = Dispatchers.IO,
+            baseUrl = server.url("/").toString(),
+            statusTimeoutMillis = 300,
+            onUnknownStatus = unknownStatuses::add,
+        )
         val audio = folder.newFile("memo.m4a").apply { writeText("fake audio") }
         memo = Memo("memo-1", "My title", audio.path, createdAtMillis = 0, durationMillis = 1_500)
     }
@@ -100,6 +105,16 @@ class RetrofitTranscriptionApiTest {
         }
         assertEquals("/uploads/r1/status", server.takeRequest().path)
         assertEquals(listOf("brand_new"), unknownStatuses)
+    }
+
+    @Test
+    fun `slow answer times out for status but not for upload`() = runBlocking {
+        val slow = MockResponse().setHeadersDelay(900, TimeUnit.MILLISECONDS)
+        server.enqueue(slow.clone().setBody("""{"uploadId":"r1"}"""))
+        server.enqueue(slow.clone().setBody("""{"status":"completed"}"""))
+
+        assertEquals(ApiResult.Success("r1"), api.upload(memo))
+        assertEquals(ApiResult.Failure(SyncError.Network), api.status("r1"))
     }
 
     @Test
